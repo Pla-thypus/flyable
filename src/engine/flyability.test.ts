@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { assess, directionToSector, type Orientations, type Takeoff, type WindSample } from './flyability';
+import {
+  assess, assessAtTime, directionRating, directionToSector, hikeMinutes,
+  type Orientations, type Takeoff, type Timeline, type WindSample,
+} from './flyability';
 
 const orient = (partial: Partial<Orientations>): Orientations => ({
   N: 0, NE: 0, E: 0, SE: 0, S: 0, SW: 0, W: 0, NW: 0,
@@ -96,5 +99,78 @@ describe('assess', () => {
   it('nogo beats unknown: no direction data but raining', () => {
     const a = assess(site({}), wind({ precipitation: 1 }));
     expect(a.status).toBe('nogo');
+  });
+});
+
+describe('directionRating boundary blending', () => {
+  it('282° at a NW-only site counts as NW (within blend tolerance)', () => {
+    const r = directionRating(orient({ NW: 2 }), 282);
+    expect(r.rating).toBe(2);
+    expect(r.label).toBe('W/NW');
+  });
+
+  it('270° at a NW-only site stays no-go (outside tolerance)', () => {
+    const r = directionRating(orient({ NW: 2 }), 270);
+    expect(r.rating).toBe(0);
+  });
+
+  it('blend never downgrades: 282° at a W-good site stays good', () => {
+    const r = directionRating(orient({ W: 2, NW: 0 }), 282);
+    expect(r.rating).toBe(2);
+    expect(r.label).toBe('W');
+  });
+
+  it('assess uses the blended rating', () => {
+    const a = assess(site({ NW: 2 }), wind({ windDirection: 282, windSpeed: 15, windGusts: 18 }));
+    expect(a.status).toBe('good');
+  });
+});
+
+describe('hikeMinutes (DIN 33466)', () => {
+  it('600 m ascent over 2 km crow-flies ≈ 2h20 at normal pace', () => {
+    // horiz: 2.5 km trail / 4 = 0.625 h; vert: 600/300 = 2 h → 2 + 0.3125 h ≈ 139 min
+    expect(hikeMinutes(2000, 1000, 1600, 1)).toBe(139);
+  });
+
+  it('speed factor halves/doubles the time', () => {
+    // unrounded base is 138.75 min
+    expect(hikeMinutes(2000, 1000, 1600, 2)).toBe(69);
+    expect(hikeMinutes(2000, 1000, 1600, 0.5)).toBe(278);
+  });
+
+  it('station above takeoff counts gentler descent time', () => {
+    const down = hikeMinutes(2000, 2000, 1600, 1); // 400 m down
+    const up = hikeMinutes(2000, 1200, 1600, 1); // 400 m up
+    expect(down).toBeLessThan(up);
+  });
+
+  it('missing elevation falls back to distance-based estimate', () => {
+    expect(hikeMinutes(2000, null, 1600, 1)).toBeGreaterThan(0);
+  });
+});
+
+describe('assessAtTime', () => {
+  const timeline = (): Timeline => {
+    const t0 = Date.parse('2026-07-16T08:00:00');
+    const tl: Timeline = { time: [], windSpeed: [], windDirection: [], windGusts: [], precipitation: [] };
+    for (let h = 0; h < 6; h++) {
+      tl.time.push(new Date(t0 + h * 3600_000).toISOString());
+      tl.windSpeed.push(h < 3 ? 10 : 40); // flyable morning, storm afternoon
+      tl.windDirection.push(270);
+      tl.windGusts.push(h < 3 ? 14 : 55);
+      tl.precipitation.push(0);
+    }
+    return tl;
+  };
+
+  it('same site flips good → nogo depending on arrival time', () => {
+    const s = site({ W: 2 });
+    expect(assessAtTime(s, timeline(), new Date('2026-07-16T09:00:00')).status).toBe('good');
+    expect(assessAtTime(s, timeline(), new Date('2026-07-16T13:00:00')).status).toBe('nogo');
+  });
+
+  it('unknown beyond the forecast horizon', () => {
+    const a = assessAtTime(site({ W: 2 }), timeline(), new Date('2026-07-17T10:00:00'));
+    expect(a.status).toBe('unknown');
   });
 });

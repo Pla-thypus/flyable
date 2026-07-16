@@ -1,4 +1,5 @@
-import type { WindSample } from '../engine/flyability';
+import type { Timeline, WindSample } from '../engine/flyability';
+import { sampleAtTime } from '../engine/flyability';
 
 interface SiteRef {
   id: string;
@@ -21,33 +22,17 @@ interface OpenMeteoLocation {
 const BASE = 'https://api.open-meteo.com/v1/meteoswiss';
 const CHUNK = 50;
 
-/** Index of the hourly slot covering "now" (times are local, Europe/Zurich). */
-function currentHourIndex(times: string[]): number {
-  const now = Date.now();
-  let idx = 0;
-  for (let i = 0; i < times.length; i++) {
-    if (Date.parse(times[i]) <= now) idx = i;
-    else break;
-  }
-  return idx;
-}
-
-function sampleAt(hourly: OpenMeteoHourly, i: number): WindSample {
-  return {
-    time: hourly.time[i],
-    windSpeed: hourly.wind_speed_10m[i],
-    windDirection: hourly.wind_direction_10m[i],
-    windGusts: hourly.wind_gusts_10m[i],
-    precipitation: hourly.precipitation[i],
-  };
+export function isMockMode(): boolean {
+  return new URLSearchParams(window.location.search).has('mock');
 }
 
 /**
- * Fetch the current-hour wind sample for every site.
- * Batched: many coordinates per request (MeteoSwiss ICON via Open-Meteo).
+ * Fetch hourly wind/precipitation timelines (2 days, MeteoSwiss ICON via
+ * Open-Meteo) for every site. Batched: many coordinates per request.
  */
-export async function fetchCurrentSamples(sites: SiteRef[]): Promise<Map<string, WindSample>> {
-  const result = new Map<string, WindSample>();
+export async function fetchTimelines(sites: SiteRef[]): Promise<Map<string, Timeline>> {
+  if (isMockMode()) return mockTimelines(sites);
+  const result = new Map<string, Timeline>();
 
   for (let start = 0; start < sites.length; start += CHUNK) {
     const chunk = sites.slice(start, start + CHUNK);
@@ -55,7 +40,7 @@ export async function fetchCurrentSamples(sites: SiteRef[]): Promise<Map<string,
       latitude: chunk.map((s) => s.lat.toFixed(4)).join(','),
       longitude: chunk.map((s) => s.lng.toFixed(4)).join(','),
       hourly: 'wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation',
-      forecast_days: '1',
+      forecast_days: '2',
       timezone: 'Europe/Zurich',
       wind_speed_unit: 'kmh',
     });
@@ -66,24 +51,39 @@ export async function fetchCurrentSamples(sites: SiteRef[]): Promise<Map<string,
     locations.forEach((loc, i) => {
       const site = chunk[i];
       if (!site || !loc?.hourly?.time?.length) return;
-      result.set(site.id, sampleAt(loc.hourly, currentHourIndex(loc.hourly.time)));
+      result.set(site.id, {
+        time: loc.hourly.time,
+        windSpeed: loc.hourly.wind_speed_10m,
+        windDirection: loc.hourly.wind_direction_10m,
+        windGusts: loc.hourly.wind_gusts_10m,
+        precipitation: loc.hourly.precipitation,
+      });
     });
   }
   return result;
 }
 
-/** Deterministic fake samples for offline dev/tests (?mock=1). */
-export function mockSamples(sites: SiteRef[]): Map<string, WindSample> {
-  const map = new Map<string, WindSample>();
+export function currentSample(tl: Timeline): WindSample | null {
+  return sampleAtTime(tl, new Date());
+}
+
+/** Deterministic fake timelines for offline dev/tests (?mock=1). */
+export function mockTimelines(sites: SiteRef[]): Map<string, Timeline> {
+  const map = new Map<string, Timeline>();
+  const start = new Date();
+  start.setMinutes(0, 0, 0);
   sites.forEach((s, i) => {
-    const speed = 3 + ((i * 7) % 28);
-    map.set(s.id, {
-      time: new Date().toISOString(),
-      windSpeed: speed,
-      windDirection: (i * 53) % 360,
-      windGusts: speed + (i % 3) * 9,
-      precipitation: i % 13 === 0 ? 0.4 : 0,
-    });
+    const tl: Timeline = { time: [], windSpeed: [], windDirection: [], windGusts: [], precipitation: [] };
+    for (let h = 0; h < 48; h++) {
+      const t = new Date(start.getTime() + h * 3600_000);
+      tl.time.push(t.toISOString());
+      const speed = 3 + ((i * 7 + h * 3) % 28);
+      tl.windSpeed.push(speed);
+      tl.windDirection.push((i * 53 + h * 15) % 360);
+      tl.windGusts.push(speed + ((i + h) % 3) * 9);
+      tl.precipitation.push((i + h) % 13 === 0 ? 0.4 : 0);
+    }
+    map.set(s.id, tl);
   });
   return map;
 }

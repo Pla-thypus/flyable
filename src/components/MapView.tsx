@@ -2,8 +2,9 @@ import { useEffect, useRef } from 'react';
 import maplibregl, { Map as MLMap, GeoJSONSource } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { Takeoff, Assessment, WindSample } from '../engine/flyability';
-import { launchableSummary } from '../engine/flyability';
+import type { Takeoff, Assessment, Timeline } from '../engine/flyability';
+import { launchableSummary, sampleAtTime } from '../engine/flyability';
+import type { SitePlan } from '../lib/plan';
 
 const STATUS_COLORS: Record<string, string> = {
   good: '#2e9e44',
@@ -30,7 +31,6 @@ const STYLE: maplibregl.StyleSpecification = {
   ],
 };
 
-/** Draw a circle (regular takeoff) or triangle (hike & fly) marker. */
 function markerImage(color: string, shape: 'circ' | 'tri'): ImageData {
   const size = 28;
   const canvas = document.createElement('canvas');
@@ -58,7 +58,11 @@ function markerImage(color: string, shape: 'circ' | 'tri'): ImageData {
 interface Props {
   takeoffs: Takeoff[];
   assessments: Map<string, Assessment>;
-  samples: Map<string, WindSample>;
+  timelines: Map<string, Timeline>;
+  plans: Map<string, SitePlan> | null; // set when a start point is chosen
+  evalDate: Date;
+  focusId: string | null;
+  onFocused: () => void;
 }
 
 function toFeatureCollection(
@@ -79,13 +83,50 @@ function toFeatureCollection(
   };
 }
 
-export default function MapView({ takeoffs, assessments, samples }: Props) {
+function fmtTime(d: Date): string {
+  return d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+}
+
+export default function MapView({
+  takeoffs, assessments, timelines, plans, evalDate, focusId, onFocused,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const readyRef = useRef(false);
-  // Keep latest data in refs so the click handler always sees current state
-  const dataRef = useRef({ takeoffs, assessments, samples });
-  dataRef.current = { takeoffs, assessments, samples };
+  const dataRef = useRef({ takeoffs, assessments, timelines, plans, evalDate });
+  dataRef.current = { takeoffs, assessments, timelines, plans, evalDate };
+
+  const openPopup = (map: MLMap, t: Takeoff, lngLat: [number, number]) => {
+    const { assessments: as, timelines: tls, plans: ps, evalDate: ed } = dataRef.current;
+    const a = as.get(t.id);
+    const plan = ps?.get(t.id) ?? null;
+    const when = plan?.eta ?? ed;
+    const tl = tls.get(t.id);
+    const s = tl ? sampleAtTime(tl, when) : null;
+    const color = STATUS_COLORS[a?.status ?? 'unknown'];
+    const reasons = (a?.reasons ?? []).map((r) => `<li>${r}</li>`).join('');
+    const wind = s
+      ? `${Math.round(s.windSpeed)} km/h (gusts ${Math.round(s.windGusts)}) from ${Math.round(s.windDirection)}°`
+      : 'no data';
+    const journey = plan && plan.eta
+      ? `<p class="meta journey">${plan.rough ? '≈ ' : ''}${plan.transitMin ?? '?'}′ transit → ${plan.hikeMin ?? '?'}′ hike from ${plan.stop?.name ?? '?'}<br/>Arrival <strong>${fmtTime(plan.eta)}</strong>${plan.connection ? ` · dep ${plan.connection.departure.slice(11, 16)} · ${plan.connection.transfers} transfer${plan.connection.transfers === 1 ? '' : 's'}` : ''}</p>`
+      : '';
+    new maplibregl.Popup({ maxWidth: '320px' })
+      .setLngLat(lngLat)
+      .setHTML(
+        `<div class="popup">
+          <h3>${t.name}</h3>
+          <p class="meta">${t.altitude ?? '?'} m${t.hikeAndFly ? ' · <span class="hnf-badge">hike &amp; fly</span>' : ''}</p>
+          <p class="status" style="color:${color}"><strong>${(a?.status ?? 'unknown').toUpperCase()}</strong> <span class="status-when">at ${fmtTime(when)}</span></p>
+          <ul>${reasons}</ul>
+          ${journey}
+          <p class="meta">Wind then: ${wind}</p>
+          <p class="meta">Launch directions — ${launchableSummary(t.orientations)}</p>
+          <p class="meta"><a href="${t.link}" target="_blank" rel="noreferrer">ParaglidingEarth ↗</a></p>
+        </div>`,
+      )
+      .addTo(map);
+  };
 
   useEffect(() => {
     if (mapRef.current || !containerRef.current) return;
@@ -94,10 +135,10 @@ export default function MapView({ takeoffs, assessments, samples }: Props) {
       style: STYLE,
       center: [8.6, 47.0],
       zoom: 8.3,
-      attributionControl: { compact: false },
+      attributionControl: { compact: true },
     });
     mapRef.current = map;
-    map.addControl(new maplibregl.NavigationControl(), 'top-right');
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 
     map.on('load', () => {
       for (const [status, color] of Object.entries(STATUS_COLORS)) {
@@ -127,30 +168,8 @@ export default function MapView({ takeoffs, assessments, samples }: Props) {
       map.on('click', 'takeoff-markers', (e) => {
         const f = e.features?.[0];
         if (!f) return;
-        const { takeoffs: ts, assessments: as, samples: ss } = dataRef.current;
-        const t = ts.find((x) => x.id === f.properties.id);
-        if (!t) return;
-        const a = as.get(t.id);
-        const s = ss.get(t.id);
-        const color = STATUS_COLORS[a?.status ?? 'unknown'];
-        const reasons = (a?.reasons ?? []).map((r) => `<li>${r}</li>`).join('');
-        const wind = s
-          ? `${Math.round(s.windSpeed)} km/h (gusts ${Math.round(s.windGusts)}) from ${Math.round(s.windDirection)}°`
-          : 'no data';
-        new maplibregl.Popup({ maxWidth: '320px' })
-          .setLngLat(e.lngLat)
-          .setHTML(
-            `<div class="popup">
-              <h3>${t.name}</h3>
-              <p class="meta">${t.altitude ?? '?'} m${t.hikeAndFly ? ' · <span class="hnf-badge">hike &amp; fly</span>' : ''}</p>
-              <p class="status" style="color:${color}"><strong>${(a?.status ?? 'unknown').toUpperCase()}</strong></p>
-              <ul>${reasons}</ul>
-              <p class="meta">Now: ${wind}</p>
-              <p class="meta">Launch directions — ${launchableSummary(t.orientations)}</p>
-              <p class="meta"><a href="${t.link}" target="_blank" rel="noreferrer">ParaglidingEarth ↗</a></p>
-            </div>`,
-          )
-          .addTo(map);
+        const t = dataRef.current.takeoffs.find((x) => x.id === f.properties.id);
+        if (t) openPopup(map, t, [e.lngLat.lng, e.lngLat.lat]);
       });
       map.on('mouseenter', 'takeoff-markers', () => (map.getCanvas().style.cursor = 'pointer'));
       map.on('mouseleave', 'takeoff-markers', () => (map.getCanvas().style.cursor = ''));
@@ -164,6 +183,7 @@ export default function MapView({ takeoffs, assessments, samples }: Props) {
       mapRef.current = null;
       readyRef.current = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -172,6 +192,18 @@ export default function MapView({ takeoffs, assessments, samples }: Props) {
     const src = map.getSource('takeoffs') as GeoJSONSource | undefined;
     src?.setData(toFeatureCollection(takeoffs, assessments));
   }, [takeoffs, assessments]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focusId) return;
+    const t = dataRef.current.takeoffs.find((x) => x.id === focusId);
+    if (t) {
+      map.flyTo({ center: [t.lng, t.lat], zoom: Math.max(map.getZoom(), 11) });
+      openPopup(map, t, [t.lng, t.lat]);
+    }
+    onFocused();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId]);
 
   return <div ref={containerRef} className="map-container" />;
 }

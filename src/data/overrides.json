@@ -1,0 +1,4 @@
+{
+  "_comment": "Hand-curated corrections merged over ParaglidingEarth data. Key = takeoff id, value = partial takeoff fields to override, e.g. {\"hikeAndFly\": false} or {\"orientations\": {\"N\": 0}}. Edit freely — survives data refreshes.",
+  "_example_disabled": { "id": "6659", "hikeAndFly": false }
+}
