@@ -1,0 +1,11 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+const errors = [];
+page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('pageerror', e => errors.push(String(e)));
+await page.goto('http://localhost:8123/?mock=1');
+await page.waitForTimeout(4000);
+await page.screenshot({ path: '/tmp/prototype.png' });
+console.log('console errors:', JSON.stringify(errors.slice(0, 10), null, 1));
+await browser.close();

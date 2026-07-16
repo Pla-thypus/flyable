@@ -1,0 +1,145 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.app {
+  position: relative;
+  height: 100%;
+}
+
+.map-container {
+  position: absolute;
+  inset: 0;
+}
+
+.panel {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 10;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  background: rgba(255, 255, 255, 0.94);
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+  padding: 14px 16px;
+  color: #1c1c1c;
+}
+
+.panel h1 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+.subtitle {
+  margin: 2px 0 10px;
+  color: #555;
+  font-size: 0.85rem;
+}
+
+.counts {
+  font-size: 0.85rem;
+  margin: 8px 0;
+}
+
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin: 0 4px 0 10px;
+}
+
+.dot:first-child {
+  margin-left: 0;
+}
+
+.dot.good { background: #2e9e44; }
+.dot.marginal { background: #e6a817; }
+.dot.nogo { background: #d64545; }
+.dot.unknown { background: #8a919c; }
+
+.toggle {
+  display: block;
+  font-size: 0.9rem;
+  margin: 10px 0;
+  cursor: pointer;
+}
+
+.toggle input {
+  margin-right: 6px;
+}
+
+.tri {
+  color: #444;
+}
+
+.phase-note {
+  font-size: 0.78rem;
+  color: #444;
+  background: #eef3f8;
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.disclaimer {
+  font-size: 0.72rem;
+  color: #8a5a00;
+}
+
+.attribution {
+  font-size: 0.68rem;
+  color: #777;
+  margin-bottom: 0;
+}
+
+.error {
+  color: #b00020;
+  font-size: 0.85rem;
+}
+
+.loading {
+  color: #555;
+  font-size: 0.85rem;
+}
+
+.popup h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.popup ul {
+  margin: 4px 0;
+  padding-left: 18px;
+  font-size: 0.82rem;
+}
+
+.popup .meta {
+  font-size: 0.78rem;
+  color: #555;
+  margin: 4px 0;
+}
+
+.popup .status {
+  margin: 4px 0;
+  font-size: 0.9rem;
+}
+
+.hnf-badge {
+  background: #3a5ba0;
+  color: #fff;
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 0.7rem;
+}
