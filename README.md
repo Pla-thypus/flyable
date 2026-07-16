@@ -1,32 +1,32 @@
-# React + TypeScript + Vite
+# Flyable? — Swiss Paragliding Takeoff Planner
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Given where you are, when you can leave, and how fast you hike: **which takeoffs will have flyable wind when you actually arrive?**
 
-Currently, two official plugins are available:
+Region: Zürich · Glarus · Central Switzerland (191 sites).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## How it works
 
-## React Compiler
+- **Takeoffs** from [ParaglidingEarth](https://paraglidingearth.com) (CC BY-SA) — launch-direction ratings, altitude, hike & fly flags. Hand corrections go in `src/data/overrides.json`.
+- **Forecast**: MeteoSwiss ICON (CH1 1 km / CH2 blend) via [Open-Meteo](https://open-meteo.com), hourly wind/gusts/precipitation for 2 days.
+- **Transit**: [transport.opendata.ch](https://transport.opendata.ch) journey planner incl. cablecars, plus a precomputed takeoff↔station table (`src/data/stops.json`).
+- **Hike times**: DIN 33466 / SAC formula with real station elevations, scaled by your pace (0.5×/1×/2×).
+- The scoring engine is a pure module: `src/engine/flyability.ts` (unit-tested).
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Develop
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm test           # engine unit tests
+npm run build      # production build → dist/
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+`?mock=1` runs on deterministic fake data (offline dev); add `&start=1` to exercise planning mode.
+
+## Deploy
+
+Cloudflare Pages: framework preset **Vite**, build `npm run build`, output `dist`. Every push to `main` auto-deploys.
+
+## Disclaimer
+
+Decision support only — 10 m model wind cannot capture ridge compression, valley wind systems or föhn. Always verify conditions on site before launching.
