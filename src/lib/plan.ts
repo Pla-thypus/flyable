@@ -10,6 +10,7 @@ export interface PlanInputs {
   start: Stop;               // chosen starting stop
   readyInMin: number;        // "I can leave in X minutes"
   hikeSpeedFactor: number;   // 0.5 | 1 | 2
+  maxWind?: number;          // personal wind tolerance (km/h)
 }
 
 export interface SitePlan {
@@ -76,7 +77,7 @@ export function roughPlan(
   return {
     takeoff, stop: chosen.stop, hikeMin: chosen.hikeMin,
     transitMin, connection: null, eta, rough: true,
-    assessment: assessAtTime(takeoff, timeline, eta),
+    assessment: assessAtTime(takeoff, timeline, eta, { maxWind: inputs.maxWind }),
   };
 }
 
@@ -85,6 +86,7 @@ export function refinePlan(
   plan: SitePlan,
   connection: Connection | null,
   timeline: Timeline | undefined,
+  maxWind?: number,
 ): SitePlan {
   if (!connection || !plan.stop || plan.hikeMin == null || !timeline) {
     return { ...plan, rough: true };
@@ -96,8 +98,14 @@ export function refinePlan(
     transitMin: connection.durationMin,
     eta,
     rough: false,
-    assessment: assessAtTime(plan.takeoff, timeline, eta),
+    assessment: assessAtTime(plan.takeoff, timeline, eta, { maxWind }),
   };
+}
+
+/** Total door-to-launch travel time in minutes (transit + hike). */
+export function totalTravelMin(p: SitePlan): number | null {
+  if (p.transitMin == null || p.hikeMin == null) return null;
+  return p.transitMin + p.hikeMin;
 }
 
 const STATUS_RANK: Record<Status, number> = { good: 0, marginal: 1, unknown: 2, nogo: 3 };

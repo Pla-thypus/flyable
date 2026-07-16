@@ -13,6 +13,8 @@ interface Props {
   onShowHnF: (v: boolean) => void;
   hourOffset: number;
   onHourOffset: (h: number) => void;
+  maxWind: number;
+  onMaxWind: (v: number) => void;
 }
 
 const READY_OPTIONS = [
@@ -143,6 +145,18 @@ export default function ControlsPanel(p: Props) {
           />
         </div>
       )}
+
+      <div className="field">
+        <label>Max wind you launch in: {p.maxWind} km/h</label>
+        <input
+          type="range"
+          min={10}
+          max={35}
+          step={1}
+          value={p.maxWind}
+          onChange={(e) => p.onMaxWind(Number(e.target.value))}
+        />
+      </div>
 
       <label className="toggle">
         <input

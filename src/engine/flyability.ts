@@ -40,12 +40,27 @@ export interface Assessment {
 
 export const THRESHOLDS = {
   calmWind: 5,        // below this, launch direction barely matters
-  meanGood: 20,       // km/h
-  meanMarginal: 28,   // km/h; above = no-go
-  gustMax: 35,        // km/h; above = no-go
+  meanGood: 20,       // km/h (default; scales with personal tolerance)
+  meanMarginal: 28,   // km/h; above = no-go (default = tolerance)
+  gustMax: 35,        // km/h; above = no-go (default; scales with tolerance)
   gustSpreadMarginal: 15, // gusts minus mean
   precipNoGo: 0.1,    // mm/h
 } as const;
+
+export interface AssessOptions {
+  /** Personal max mean wind (km/h) the pilot can launch in. Default 28. */
+  maxWind?: number;
+}
+
+/** Derive speed thresholds from a personal wind tolerance. */
+export function speedThresholds(maxWind?: number) {
+  const marginal = maxWind ?? THRESHOLDS.meanMarginal;
+  return {
+    meanGood: Math.round(Math.min(THRESHOLDS.meanGood, marginal * 0.75)),
+    meanMarginal: marginal,
+    gustMax: Math.min(marginal + 10, 40),
+  };
+}
 
 export const SECTORS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 export type Sector = (typeof SECTORS)[number];
@@ -94,7 +109,8 @@ function worst(a: Status, b: Status): Status {
 }
 
 /** Assess one takeoff against one wind/weather sample. */
-export function assess(takeoff: Takeoff, sample: WindSample): Assessment {
+export function assess(takeoff: Takeoff, sample: WindSample, opts?: AssessOptions): Assessment {
+  const limits = speedThresholds(opts?.maxWind);
   const reasons: string[] = [];
   let status: Status = 'good';
   let directionUnknown = false;
@@ -126,16 +142,16 @@ export function assess(takeoff: Takeoff, sample: WindSample): Assessment {
   }
 
   // Mean speed
-  if (windSpeed > THRESHOLDS.meanMarginal) {
-    reasons.push(`Too strong: ${Math.round(windSpeed)} km/h mean`);
+  if (windSpeed > limits.meanMarginal) {
+    reasons.push(`Too strong for you: ${Math.round(windSpeed)} km/h mean (your limit ${limits.meanMarginal})`);
     status = worst(status, 'nogo');
-  } else if (windSpeed > THRESHOLDS.meanGood) {
+  } else if (windSpeed > limits.meanGood) {
     reasons.push(`Strong: ${Math.round(windSpeed)} km/h mean`);
     status = worst(status, 'marginal');
   }
 
   // Gusts
-  if (windGusts > THRESHOLDS.gustMax) {
+  if (windGusts > limits.gustMax) {
     reasons.push(`Gusts ${Math.round(windGusts)} km/h`);
     status = worst(status, 'nogo');
   } else if (windGusts - windSpeed > THRESHOLDS.gustSpreadMarginal) {
@@ -213,12 +229,24 @@ export function sampleAtTime(tl: Timeline, when: Date): WindSample | null {
 }
 
 /** Assess a takeoff at a specific time; 'unknown' beyond the forecast horizon. */
-export function assessAtTime(takeoff: Takeoff, tl: Timeline, when: Date): Assessment {
+export function assessAtTime(
+  takeoff: Takeoff,
+  tl: Timeline,
+  when: Date,
+  opts?: AssessOptions,
+): Assessment {
   const sample = sampleAtTime(tl, when);
   if (!sample) {
     return { status: 'unknown', reasons: ['Arrival is beyond the forecast horizon'] };
   }
-  return assess(takeoff, sample);
+  return assess(takeoff, sample, opts);
+}
+
+/** "45min" / "1h05min" */
+export function fmtDuration(min: number): string {
+  const m = Math.max(0, Math.round(min));
+  if (m < 60) return `${m}min`;
+  return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}min`;
 }
 
 /** Human-readable summary of a site's launchable directions. */

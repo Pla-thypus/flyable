@@ -1,0 +1,23 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+const errors = [];
+const d = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+d.on('pageerror', e => errors.push('plan: ' + String(e).slice(0, 150)));
+await d.goto('http://localhost:8125/?mock=1&start=1');
+await d.waitForTimeout(4500);
+await d.screenshot({ path: '/tmp/v3_desktop_plan.png' });
+const item = d.locator('.plan-item').first();
+if (await item.count()) { await item.click(); await d.waitForTimeout(2500); }
+await d.screenshot({ path: '/tmp/v3_popup.png' });
+await d.keyboard.press('Escape');
+const tol = d.locator('.controls input[type="range"]');
+await tol.fill('12');
+await d.waitForTimeout(1500);
+await d.screenshot({ path: '/tmp/v3_tolerance12.png' });
+const m = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+m.on('pageerror', e => errors.push('mobile: ' + String(e).slice(0, 150)));
+await m.goto('http://localhost:8125/?mock=1&start=1');
+await m.waitForTimeout(4500);
+await m.screenshot({ path: '/tmp/v3_mobile.png' });
+console.log('pageerrors:', JSON.stringify(errors));
+await browser.close();

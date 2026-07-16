@@ -149,6 +149,23 @@ describe('hikeMinutes (DIN 33466)', () => {
   });
 });
 
+describe('wind tolerance (maxWind option)', () => {
+  it('low-tolerance pilot: 18 km/h is a no-go at maxWind 15', () => {
+    const a = assess(site({ W: 2 }), wind({ windSpeed: 18, windGusts: 22 }), { maxWind: 15 });
+    expect(a.status).toBe('nogo');
+  });
+
+  it('high-tolerance pilot: 30 km/h is marginal at maxWind 35', () => {
+    const a = assess(site({ W: 2 }), wind({ windSpeed: 30, windGusts: 34 }), { maxWind: 35 });
+    expect(a.status).toBe('marginal');
+  });
+
+  it('default behaviour unchanged without the option', () => {
+    expect(assess(site({ W: 2 }), wind({ windSpeed: 15, windGusts: 18 })).status).toBe('good');
+    expect(assess(site({ W: 2 }), wind({ windSpeed: 32, windGusts: 34 })).status).toBe('nogo');
+  });
+});
+
 describe('assessAtTime', () => {
   const timeline = (): Timeline => {
     const t0 = Date.parse('2026-07-16T08:00:00');

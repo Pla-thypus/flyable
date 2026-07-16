@@ -3,8 +3,11 @@ import maplibregl, { Map as MLMap, GeoJSONSource } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Takeoff, Assessment, Timeline } from '../engine/flyability';
-import { launchableSummary, sampleAtTime } from '../engine/flyability';
+import { fmtDuration, sampleAtTime } from '../engine/flyability';
 import type { SitePlan } from '../lib/plan';
+import { totalTravelMin } from '../lib/plan';
+import { windRoseSVG } from '../lib/windrose';
+import type { Stop } from '../api/transit';
 
 const STATUS_COLORS: Record<string, string> = {
   good: '#2e9e44',
@@ -13,7 +16,17 @@ const STATUS_COLORS: Record<string, string> = {
   unknown: '#8a919c',
 };
 
-const STYLE: maplibregl.StyleSpecification = {
+const STATUS_BG: Record<string, string> = {
+  good: '#e3f3e7',
+  marginal: '#faf0d8',
+  nogo: '#fae3e3',
+  unknown: '#eceff2',
+};
+
+const DEFAULT_CENTER: [number, number] = [8.6, 47.0];
+const DEFAULT_ZOOM = 8.3;
+
+const STYLE = (opacity: number): maplibregl.StyleSpecification => ({
   version: 8,
   sources: {
     swisstopo: {
@@ -26,10 +39,10 @@ const STYLE: maplibregl.StyleSpecification = {
     },
   },
   layers: [
-    { id: 'bg', type: 'background', paint: { 'background-color': '#dfe6ec' } },
-    { id: 'base', type: 'raster', source: 'swisstopo' },
+    { id: 'bg', type: 'background', paint: { 'background-color': '#f2f4f6' } },
+    { id: 'base', type: 'raster', source: 'swisstopo', paint: { 'raster-opacity': opacity } },
   ],
-};
+});
 
 function markerImage(color: string, shape: 'circ' | 'tri'): ImageData {
   const size = 28;
@@ -55,14 +68,42 @@ function markerImage(color: string, shape: 'circ' | 'tri'): ImageData {
   return ctx.getImageData(0, 0, size, size);
 }
 
+/** Swiss-style stop icon: blue circle with a white H (Haltestelle). */
+function stationImage(): ImageData {
+  const size = 18;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 1.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#1d4fa0';
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 10px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('H', size / 2, size / 2 + 0.5);
+  return ctx.getImageData(0, 0, size, size);
+}
+
 interface Props {
   takeoffs: Takeoff[];
   assessments: Map<string, Assessment>;
   timelines: Map<string, Timeline>;
-  plans: Map<string, SitePlan> | null; // set when a start point is chosen
+  plans: Map<string, SitePlan> | null;
   evalDate: Date;
   focusId: string | null;
   onFocused: () => void;
+  baseOpacity: number;      // 0..1
+  showStations: boolean;
+  stations: Stop[];
+  recenterTick: number;     // increments when the re-center button is pressed
+  startCoords: [number, number] | null;
+  sheetOpen: boolean;       // mobile bottom sheet state → camera padding
 }
 
 function toFeatureCollection(
@@ -83,18 +124,32 @@ function toFeatureCollection(
   };
 }
 
+function stationsFC(stations: Stop[]): FeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: stations.map((s) => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [s.lng, s.lat] },
+      properties: { name: s.name },
+    })),
+  };
+}
+
 function fmtTime(d: Date): string {
   return d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
 }
 
 export default function MapView({
   takeoffs, assessments, timelines, plans, evalDate, focusId, onFocused,
+  baseOpacity, showStations, stations, recenterTick, startCoords, sheetOpen,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const readyRef = useRef(false);
   const dataRef = useRef({ takeoffs, assessments, timelines, plans, evalDate });
   dataRef.current = { takeoffs, assessments, timelines, plans, evalDate };
+  const startRef = useRef(startCoords);
+  startRef.current = startCoords;
 
   const openPopup = (map: MLMap, t: Takeoff, lngLat: [number, number]) => {
     const { assessments: as, timelines: tls, plans: ps, evalDate: ed } = dataRef.current;
@@ -103,25 +158,36 @@ export default function MapView({
     const when = plan?.eta ?? ed;
     const tl = tls.get(t.id);
     const s = tl ? sampleAtTime(tl, when) : null;
-    const color = STATUS_COLORS[a?.status ?? 'unknown'];
-    const reasons = (a?.reasons ?? []).map((r) => `<li>${r}</li>`).join('');
-    const wind = s
-      ? `${Math.round(s.windSpeed)} km/h (gusts ${Math.round(s.windGusts)}) from ${Math.round(s.windDirection)}°`
-      : 'no data';
-    const journey = plan && plan.eta
-      ? `<p class="meta journey">${plan.rough ? '≈ ' : ''}${plan.transitMin ?? '?'}′ transit → ${plan.hikeMin ?? '?'}′ hike from ${plan.stop?.name ?? '?'}<br/>Arrival <strong>${fmtTime(plan.eta)}</strong>${plan.connection ? ` · dep ${plan.connection.departure.slice(11, 16)} · ${plan.connection.transfers} transfer${plan.connection.transfers === 1 ? '' : 's'}` : ''}</p>`
+    const status = a?.status ?? 'unknown';
+    const rose = windRoseSVG(t.orientations, s ? s.windDirection : null);
+    const stats = s
+      ? `<div class="pu-stat"><b>${Math.round(s.windSpeed)}</b> km/h</div>
+         <div class="pu-substat">gusts ${Math.round(s.windGusts)} km/h</div>
+         <div class="pu-substat">from ${Math.round(s.windDirection)}°</div>
+         ${s.precipitation >= 0.1 ? `<div class="pu-substat">☔ ${s.precipitation.toFixed(1)} mm</div>` : ''}
+         <div class="pu-substat pu-when">at ${fmtTime(when)}</div>`
+      : '<div class="pu-substat">no forecast data</div>';
+    const total = plan ? totalTravelMin(plan) : null;
+    const journey = plan && plan.eta && total != null
+      ? `<div class="pu-journey">
+           <div class="pu-total">${plan.rough ? '≈ ' : ''}${fmtDuration(total)} <span>door → launch</span></div>
+           <div class="pu-journey-sub">arrive ${fmtTime(plan.eta)}${plan.connection ? ` · dep ${plan.connection.departure.slice(11, 16)}` : ''} · via ${plan.stop?.name ?? '?'}</div>
+         </div>`
       : '';
-    new maplibregl.Popup({ maxWidth: '320px' })
+    const reasons = (a?.reasons ?? []).map((r) => `<li>${r}</li>`).join('');
+    new maplibregl.Popup({ maxWidth: '340px' })
       .setLngLat(lngLat)
       .setHTML(
         `<div class="popup">
           <h3>${t.name}</h3>
           <p class="meta">${t.altitude ?? '?'} m${t.hikeAndFly ? ' · <span class="hnf-badge">hike &amp; fly</span>' : ''}</p>
-          <p class="status" style="color:${color}"><strong>${(a?.status ?? 'unknown').toUpperCase()}</strong> <span class="status-when">at ${fmtTime(when)}</span></p>
-          <ul>${reasons}</ul>
+          <span class="status-chip" style="color:${STATUS_COLORS[status]};background:${STATUS_BG[status]}">${status.toUpperCase()}</span>
+          <div class="pu-row">
+            <div class="pu-rose">${rose}</div>
+            <div class="pu-stats">${stats}</div>
+          </div>
           ${journey}
-          <p class="meta">Wind then: ${wind}</p>
-          <p class="meta">Launch directions — ${launchableSummary(t.orientations)}</p>
+          <ul class="pu-reasons">${reasons}</ul>
           <p class="meta"><a href="${t.link}" target="_blank" rel="noreferrer">ParaglidingEarth ↗</a></p>
         </div>`,
       )
@@ -132,9 +198,9 @@ export default function MapView({
     if (mapRef.current || !containerRef.current) return;
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: STYLE,
-      center: [8.6, 47.0],
-      zoom: 8.3,
+      style: STYLE(baseOpacity),
+      center: DEFAULT_CENTER,
+      zoom: DEFAULT_ZOOM,
       attributionControl: { compact: true },
     });
     mapRef.current = map;
@@ -145,6 +211,21 @@ export default function MapView({
         map.addImage(`m-${status}-circ`, markerImage(color, 'circ'));
         map.addImage(`m-${status}-tri`, markerImage(color, 'tri'));
       }
+      map.addImage('m-station', stationImage());
+
+      map.addSource('stations', { type: 'geojson', data: stationsFC(stations) });
+      map.addLayer({
+        id: 'station-markers',
+        type: 'symbol',
+        source: 'stations',
+        layout: {
+          'icon-image': 'm-station',
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.55, 11, 1],
+          'icon-allow-overlap': false,
+          visibility: showStations ? 'visible' : 'none',
+        },
+      });
+
       map.addSource('takeoffs', {
         type: 'geojson',
         data: toFeatureCollection(dataRef.current.takeoffs, dataRef.current.assessments),
@@ -171,10 +252,19 @@ export default function MapView({
         const t = dataRef.current.takeoffs.find((x) => x.id === f.properties.id);
         if (t) openPopup(map, t, [e.lngLat.lng, e.lngLat.lat]);
       });
-      map.on('mouseenter', 'takeoff-markers', () => (map.getCanvas().style.cursor = 'pointer'));
-      map.on('mouseleave', 'takeoff-markers', () => (map.getCanvas().style.cursor = ''));
+      map.on('click', 'station-markers', (e) => {
+        const f = e.features?.[0];
+        if (!f) return;
+        new maplibregl.Popup({ closeButton: false })
+          .setLngLat(e.lngLat)
+          .setHTML(`<div class="popup pu-station">🚏 ${f.properties.name}</div>`)
+          .addTo(map);
+      });
+      for (const layer of ['takeoff-markers', 'station-markers']) {
+        map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
+        map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
+      }
       readyRef.current = true;
-      // Test/debug hook (harmless in production)
       (window as unknown as Record<string, unknown>).__map = map;
     });
 
@@ -189,9 +279,53 @@ export default function MapView({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
-    const src = map.getSource('takeoffs') as GeoJSONSource | undefined;
-    src?.setData(toFeatureCollection(takeoffs, assessments));
+    (map.getSource('takeoffs') as GeoJSONSource | undefined)?.setData(
+      toFeatureCollection(takeoffs, assessments),
+    );
   }, [takeoffs, assessments]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    map.setPaintProperty('base', 'raster-opacity', baseOpacity);
+  }, [baseOpacity]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    map.setLayoutProperty('station-markers', 'visibility', showStations ? 'visible' : 'none');
+  }, [showStations]);
+
+  // On phones the bottom sheet covers the lower half — pad the camera so the
+  // region stays in the visible part of the map.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const pad = window.innerWidth <= 640 && sheetOpen
+      ? Math.round(window.innerHeight * 0.5)
+      : 0;
+    map.easeTo({ padding: { top: 0, left: 0, right: 0, bottom: pad }, duration: 350 });
+  }, [sheetOpen]);
+
+  useEffect(() => {
+    if (recenterTick === 0) return;
+    const map = mapRef.current;
+    if (!map) return;
+    const fallback = () => {
+      const sc = startRef.current;
+      if (sc) map.flyTo({ center: sc, zoom: 11 });
+      else map.flyTo({ center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM });
+    };
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => map.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 11.5 }),
+        fallback,
+        { enableHighAccuracy: false, timeout: 6000 },
+      );
+    } else {
+      fallback();
+    }
+  }, [recenterTick]);
 
   useEffect(() => {
     const map = mapRef.current;

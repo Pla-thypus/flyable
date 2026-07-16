@@ -357,6 +357,75 @@ body {
   color: #889;
 }
 
+.tolerance-hint {
+  font-size: 0.8rem;
+  color: #445;
+  background: #f0f4e8;
+  border-radius: 8px;
+  padding: 7px 10px;
+  margin: 8px 0;
+}
+
+/* ---------- floating map controls (bottom right) ---------- */
+
+.map-controls {
+  position: absolute;
+  right: 10px;
+  bottom: 28px;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.mc-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid #c8cdd4;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2);
+  font-size: 1.15rem;
+  cursor: pointer;
+  padding: 0;
+}
+
+.mc-btn.active {
+  background: #dcebff;
+  border-color: #1d4fa0;
+}
+
+.mc-slider {
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #c8cdd4;
+  border-radius: 10px;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2);
+  padding: 12px 6px;
+  height: 110px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mc-slider input {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 22px;
+  height: 90px;
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .app.sheet-open .map-controls {
+    bottom: calc(55vh + 12px);
+  }
+
+  .app.sheet-closed .map-controls {
+    bottom: 56px;
+  }
+}
+
 /* ---------- misc ---------- */
 
 .disclaimer {
@@ -400,22 +469,85 @@ body {
   margin: 4px 0;
 }
 
-.popup .journey {
-  background: #eef3f8;
-  border-radius: 8px;
-  padding: 7px 9px;
-  color: #234;
-}
-
-.popup .status {
-  margin: 4px 0;
-  font-size: 0.9rem;
-}
-
-.status-when {
-  color: #667;
-  font-weight: 400;
+.status-chip {
+  display: inline-block;
   font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border-radius: 7px;
+  padding: 3px 9px;
+  margin: 2px 0 6px;
+}
+
+.pu-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0;
+}
+
+.pu-rose {
+  flex: 0 0 auto;
+}
+
+.pu-stats {
+  flex: 1;
+  min-width: 0;
+}
+
+.pu-stat {
+  font-size: 1.35rem;
+  line-height: 1.15;
+}
+
+.pu-stat b {
+  font-size: 1.6rem;
+}
+
+.pu-substat {
+  font-size: 0.8rem;
+  color: #556;
+  margin-top: 2px;
+}
+
+.pu-when {
+  color: #889;
+}
+
+.pu-journey {
+  background: #eef3f8;
+  border-radius: 9px;
+  padding: 8px 10px;
+  margin: 6px 0;
+}
+
+.pu-total {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.pu-total span {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: #567;
+}
+
+.pu-journey-sub {
+  font-size: 0.78rem;
+  color: #456;
+  margin-top: 2px;
+}
+
+.pu-reasons {
+  margin: 6px 0 2px;
+  padding-left: 18px;
+  font-size: 0.8rem;
+  color: #334;
+}
+
+.pu-station {
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 
 .hnf-badge {
