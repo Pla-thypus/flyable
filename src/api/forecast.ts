@@ -19,7 +19,10 @@ interface OpenMeteoLocation {
   hourly: OpenMeteoHourly;
 }
 
-const BASE = 'https://api.open-meteo.com/v1/meteoswiss';
+// MeteoSwiss ICON runs through Open-Meteo's generic forecast endpoint with a
+// models= selector ("seamless" = ICON-CH1 1 km blended into CH2 beyond 33 h).
+const BASE = 'https://api.open-meteo.com/v1/forecast';
+const MODELS = 'meteoswiss_icon_seamless';
 const CHUNK = 50;
 
 export function isMockMode(): boolean {
@@ -43,6 +46,7 @@ export async function fetchTimelines(sites: SiteRef[]): Promise<Map<string, Time
       forecast_days: '2',
       timezone: 'Europe/Zurich',
       wind_speed_unit: 'kmh',
+      models: MODELS,
     });
     const res = await fetch(`${BASE}?${params}`);
     if (!res.ok) throw new Error(`Forecast API ${res.status}`);
